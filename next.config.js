@@ -8,12 +8,13 @@ const nextConfig = {
       "base-uri 'self'",
       "form-action 'self'",
       "frame-ancestors 'none'",
-      "img-src 'self' data: blob:",
-      "font-src 'self'",
+      "img-src 'self' data: blob: https://tiles.openfreemap.org",
+      "font-src 'self' https://fonts.gstatic.com",
       "style-src 'self' 'unsafe-inline'",
-      `script-src 'self' 'unsafe-inline' https://checkout.razorpay.com${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
-      "connect-src 'self' https://api.razorpay.com",
+      `script-src 'self' 'unsafe-inline' https://checkout.razorpay.com blob:${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+      "connect-src 'self' https://api.razorpay.com https://tiles.openfreemap.org",
       "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
+      "worker-src 'self' blob:",
       "object-src 'none'",
     ].join("; ");
     return [{ source: "/(.*)", headers: [

@@ -82,7 +82,7 @@ export async function PATCH(request) {
     const update = parsed.data;
     const currentAddress = profileAddressFields(existing.addressJson);
     const nextAddress = { ...currentAddress };
-    for (const field of ["address", "city", "state", "postalCode", "latitude", "longitude"]) {
+    for (const field of ["placeName", "address", "area", "city", "state", "postalCode", "latitude", "longitude"]) {
       if (Object.hasOwn(update, field)) nextAddress[field] = update[field];
     }
     const user = await db.user.update({

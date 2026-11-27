@@ -46,8 +46,7 @@ test("checkout address accepts map coordinates and rejects partial or out-of-ran
 test("map result fills address, city, state, and PIN fields", () => {
   const selected = addressFromGeocoderResult({
     display_name: "12 Market Road, Indiranagar, Bengaluru, Karnataka, 560001, India",
-    address: { house_number: "12", road: "Market Road", neighbourhood: "Indiranagar", city: "Bengaluru", state: "Karnataka", postcode: "560001", country: "India" },
+    address: { house_number: "12", road: "Market Road", neighbourhood: "Indiranagar", city: "Bengaluru", state: "Karnataka", postcode: "560001" },
   });
-  assert.deepEqual(selected, { address: "12 Market Road, Indiranagar", city: "Bengaluru", state: "Karnataka", postalCode: "560001" });
+  assert.deepEqual(selected, { placeName: "", address: "12 Market Road", area: "Indiranagar", city: "Bengaluru", state: "Karnataka", postalCode: "560001" });
 });
-

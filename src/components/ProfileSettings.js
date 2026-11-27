@@ -10,7 +10,7 @@ const DeliveryMapPicker = dynamic(() => import("@/components/DeliveryMapPicker")
   loading: () => <div className="delivery-map-loading" role="status">Loading the location map…</div>,
 });
 
-const emptyProfile = { phone: "", address: "", city: "", state: "", postalCode: "", latitude: null, longitude: null };
+const emptyProfile = { phone: "", placeName: "", address: "", area: "", city: "", state: "", postalCode: "", latitude: null, longitude: null };
 const localProfileKey = "cutcatch-saved-delivery-v1";
 
 export default function ProfileSettings({ initialProfile }) {
@@ -47,12 +47,15 @@ export default function ProfileSettings({ initialProfile }) {
   }
 
   function selectLocation(location) {
+    const lookupFailed = Boolean(location.addressLookupFailed);
     setProfile((current) => ({
       ...current,
-      address: typeof location.address === "string" ? location.address : current.address,
-      city: typeof location.city === "string" ? location.city : current.city,
-      state: typeof location.state === "string" ? location.state : current.state,
-      postalCode: typeof location.postalCode === "string" ? sanitizePinCode(location.postalCode) : current.postalCode,
+      placeName: lookupFailed ? "" : typeof location.placeName === "string" ? location.placeName : current.placeName,
+      address: lookupFailed ? "" : typeof location.address === "string" ? location.address : current.address,
+      area: lookupFailed ? "" : typeof location.area === "string" ? location.area : current.area,
+      city: lookupFailed ? "" : typeof location.city === "string" ? location.city : current.city,
+      state: lookupFailed ? "" : typeof location.state === "string" ? location.state : current.state,
+      postalCode: lookupFailed ? "" : typeof location.postalCode === "string" ? sanitizePinCode(location.postalCode) : current.postalCode,
       latitude: typeof location.latitude === "number" ? location.latitude : current.latitude,
       longitude: typeof location.longitude === "number" ? location.longitude : current.longitude,
     }));
@@ -72,7 +75,9 @@ export default function ProfileSettings({ initialProfile }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone: profile.phone,
+          placeName: profile.placeName,
           address: profile.address,
+          area: profile.area,
           city: profile.city,
           state: profile.state,
           postalCode: profile.postalCode,
@@ -115,10 +120,12 @@ export default function ProfileSettings({ initialProfile }) {
     </div>
     <form className="profile-settings-form" onSubmit={save}>
       <DeliveryMapPicker onLocationSelect={selectLocation} selectedLocation={profile} />
-      <p className="map-privacy-note">Map search and selected points use OpenStreetMap to look up address details. Device location is requested only if you choose “Use my current location”. You can also enter everything below by hand.</p>
+      <p className="map-privacy-note">OpenFreeMap provides the map. Address search and reverse geocoding use OpenStreetMap’s public Nominatim service and are rate-limited. Device location is requested only if you choose “Use my current location”. You can also enter or correct everything below by hand.</p>
       <div className="form-grid">
         <div className="field full"><label htmlFor="profile-phone">Phone number</label><input id="profile-phone" name="phone" autoComplete="tel" inputMode="tel" maxLength={24} value={profile.phone} onChange={update} placeholder="Phone for delivery updates" /></div>
+        <div className="field full"><label htmlFor="profile-placeName">Place or building name</label><input id="profile-placeName" name="placeName" autoComplete="organization" maxLength={120} value={profile.placeName} onChange={update} placeholder="Apartment, building, or landmark" /></div>
         <div className="field full"><label htmlFor="profile-address">Address</label><textarea id="profile-address" name="address" autoComplete="street-address" maxLength={300} value={profile.address} onChange={update} placeholder="House, street, apartment, or landmark" /></div>
+        <div className="field full"><label htmlFor="profile-area">Area or neighborhood</label><input id="profile-area" name="area" autoComplete="address-level3" maxLength={120} value={profile.area} onChange={update} placeholder="Area or neighborhood" /></div>
         <div className="field"><label htmlFor="profile-city">City</label><input id="profile-city" name="city" autoComplete="address-level2" maxLength={80} value={profile.city} onChange={update} /></div>
         <div className="field"><label htmlFor="profile-state">State</label><input id="profile-state" name="state" autoComplete="address-level1" maxLength={100} value={profile.state} onChange={update} /></div>
         <div className="field"><label htmlFor="profile-postalCode">Area PIN code</label><input id="profile-postalCode" name="postalCode" inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} autoComplete="postal-code" value={profile.postalCode} onChange={update} placeholder="6 digits" /></div>

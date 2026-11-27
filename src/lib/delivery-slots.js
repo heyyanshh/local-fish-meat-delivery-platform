@@ -31,4 +31,3 @@ export function getDeliveryMode({ databaseConfigured, nodeEnv, localDemoEnabled,
   if (databaseConfigured) return "database";
   return "unavailable";
 }
-

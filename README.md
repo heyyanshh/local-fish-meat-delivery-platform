@@ -13,7 +13,7 @@ The current catalog and delivery windows are sample data. Replace them with veri
 ### Customer
 
 - Create an account and sign in or out.
-- Save a phone number and default delivery address in the account page; saved details prefill checkout.
+- Save a phone number and default delivery address in the account page; choosing a map location in checkout also syncs it to the signed-in account for future orders.
 - Browse product categories and search by name.
 - View product details and choose available weights, packs, and preparation options.
 - Add products to a browser-persisted cart.
@@ -148,8 +148,7 @@ Copy .env.example to .env and keep .env out of Git. Never put production secrets
 | AUTH_TRUST_HOST | Enables host trust for local NextAuth setup; deploy only behind a correctly configured host/proxy |
 | NEXTAUTH_URL | Base URL used by authentication callbacks |
 | NEXT_PUBLIC_SITE_URL | Public site base URL |
-| NOMINATIM_BASE_URL | Server-side address search and reverse-geocoding service; defaults to Nominatim |
-| OSM_TILE_URL | Server-side map tile URL template; defaults to OpenStreetMap's standard raster tiles |
+| NOMINATIM_BASE_URL | Optional server-side OpenStreetMap Nominatim search/reverse-geocoding endpoint; defaults to the public service |
 | DEMO_ADMIN_EMAIL / DEMO_ADMIN_PASSWORD | Optional local seed credentials for an admin |
 | DEMO_PICKER_EMAIL / DEMO_PICKER_PASSWORD | Optional local seed credentials for a picker |
 | DEMO_RIDER_EMAIL / DEMO_RIDER_PASSWORD | Optional local seed credentials for a rider |
@@ -162,7 +161,7 @@ Use test-mode Razorpay credentials during staging. Never expose the key secret, 
 
 ## Map and address selection
 
-Checkout uses Leaflet for the interactive map. Map tiles are served through `/api/v1/map-tile` and cached; search and reverse-geocoding requests go through `/api/v1/geocode` to Nominatim, where results are cached and uncached requests are spaced at least one second apart. OpenStreetMap attribution is shown on the map. The default tile and geocoding services are provided on a best-effort basis and have usage limits; switch `OSM_TILE_URL` and `NOMINATIM_BASE_URL` to compatible services before using the public defaults for higher-traffic production workloads. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/) and [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
+Checkout and saved profile addresses use MapLibre GL JS with OpenFreeMap's public vector map style. It currently requires no API key, account, or billing setup. The public map service is provided as-is without an SLA. MapLibre displays the OpenStreetMap-based attribution. Address search and reverse geocoding use a server-side proxy to public Nominatim by default; requests are cached and spaced at least 1.1 seconds apart per server process. Searches happen only after the user submits the search form. Nominatim's public service is donated infrastructure with a hard maximum of one request per second across the whole app, and is intended for moderate user-triggered use; keep this app to one server instance when using the public endpoint. For higher traffic or multiple instances, configure `NOMINATIM_BASE_URL` to a provider or instance that supports your usage. Choosing a location in checkout fills place/building name, street, area, city, state, PIN, and coordinates, then saves those details to the signed-in customer's profile. In local demo mode, the details stay in the current browser. If geocoding is unavailable, users can still click or move the map marker and enter the address and PIN manually. See the [OpenFreeMap quick start](https://openfreemap.org/quick_start/) and the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 
 When `NODE_ENV=development`, checkout offers sample windows for any PIN matching the six-digit Indian format and saves a demo order only in the current browser. It does not arrange delivery or take payment. Production with a configured database only offers real windows seeded for active delivery areas and available capacity; a correctly formatted PIN can still be outside configured coverage.
 
@@ -176,8 +175,7 @@ All application APIs are Next.js route handlers. Request validation and authenti
 |---|---|---|
 | GET | /api/v1/catalog | Return active products and variants |
 | GET, PATCH | /api/v1/profile | Read or update the signed-in customer's own phone and saved delivery details |
-| GET | /api/v1/geocode?q=... or /api/v1/geocode?lat=...&lon=... | Search or reverse-geocode an Indian address for checkout |
-| GET | /api/v1/map-tile?z=...&x=...&y=... | Fetch a cached map tile for checkout |
+| GET | /api/v1/geocode?q=... or /api/v1/geocode?lat=...&lon=... | Search or reverse-geocode an Indian address through the configured Nominatim endpoint |
 | POST | /api/v1/auth/register | Register a customer account |
 | GET | /api/v1/delivery-slots?postalCode=110001 | List available delivery windows for a PIN |
 | POST | /api/v1/checkout | Validate and create a live order; reserves stock and slot capacity |

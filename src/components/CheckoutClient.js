@@ -14,6 +14,13 @@ const DeliveryMapPicker = dynamic(() => import("@/components/DeliveryMapPicker")
   loading: () => <div className="delivery-map-loading" role="status">Loading the location map…</div>,
 });
 const localProfileKey = "cutcatch-saved-delivery-v1";
+const savedLocationFields = ["placeName", "address", "area", "city", "state", "postalCode", "latitude", "longitude"];
+
+function savedProfilePayload(form) {
+  const values = Object.fromEntries(savedLocationFields.map((field) => [field, form[field]]));
+  if (typeof form.phone === "string" && form.phone.trim().length >= 8) values.phone = form.phone.trim();
+  return values;
+}
 
 function loadRazorpayCheckout() {
   if (window.Razorpay) return Promise.resolve(true);
@@ -32,16 +39,22 @@ export default function CheckoutClient() {
   const { items, subtotal, clear, ready } = useCart();
   const [slots, setSlots] = useState([]);
   const [slotId, setSlotId] = useState("");
-  const [form, setForm] = useState({ name: "", phone: "", email: "", address: "", city: "", state: "", postalCode: "", latitude: null, longitude: null, instructions: "" });
+  const [form, setForm] = useState({ name: "", phone: "", email: "", placeName: "", address: "", area: "", city: "", state: "", postalCode: "", latitude: null, longitude: null, instructions: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [deliveryError, setDeliveryError] = useState("");
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
+  const [locationSyncStatus, setLocationSyncStatus] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("COD");
   const [razorpayAvailable, setRazorpayAvailable] = useState(false);
   const idempotencyKey = useRef(null);
   const touchedFields = useRef(new Set());
+  const profileMode = useRef(null);
+  const locationSyncVersion = useRef(0);
+  const locationSyncQueue = useRef(Promise.resolve());
+  const locationWasSelected = useRef(false);
+  const lastLocationSyncSignature = useRef("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,6 +62,7 @@ export default function CheckoutClient() {
       .then(async (response) => {
         if (!response.ok) return null;
         const data = await response.json();
+        profileMode.current = data.mode || null;
         if (data.mode === "local-demo") {
           try {
             const localProfile = JSON.parse(localStorage.getItem(localProfileKey) || "null");
@@ -62,7 +76,7 @@ export default function CheckoutClient() {
         if (!profile || controller.signal.aborted) return;
         setForm((current) => {
           const next = { ...current };
-          for (const field of ["name", "email", "phone", "address", "city", "state", "postalCode", "latitude", "longitude"]) {
+          for (const field of ["name", "email", "phone", "placeName", "address", "area", "city", "state", "postalCode", "latitude", "longitude"]) {
             const empty = next[field] === "" || next[field] == null;
             const hasSavedValue = profile[field] !== "" && profile[field] != null;
             if (!touchedFields.current.has(field) && empty && hasSavedValue) next[field] = profile[field];
@@ -132,9 +146,86 @@ export default function CheckoutClient() {
       setLoadingSlots(isValidIndianPinCode(value));
     }
   };
+
+  async function syncLocationToProfile(nextForm, version) {
+    const isCurrentSelection = () => locationSyncVersion.current === version;
+    if (isCurrentSelection()) setLocationSyncStatus("Saving this location for your next order…");
+    const values = savedProfilePayload(nextForm);
+
+    let mode = profileMode.current;
+    if (!mode) {
+      try {
+        const response = await fetch("/api/v1/profile", { cache: "no-store" });
+        if (response.ok) {
+          const data = await response.json();
+          mode = data.mode || null;
+          profileMode.current = mode;
+        } else {
+          mode = response.status === 401 ? "signed-out" : "unavailable";
+          profileMode.current = mode;
+        }
+      } catch {
+        mode = "unavailable";
+      }
+    }
+
+    const saveLocally = () => {
+      const previous = JSON.parse(localStorage.getItem(localProfileKey) || "{}");
+      localStorage.setItem(localProfileKey, JSON.stringify({ ...previous, ...values }));
+      if (isCurrentSelection()) setLocationSyncStatus("Location saved on this browser for future demo checkouts.");
+    };
+
+    if (mode === "local-demo") {
+      try { saveLocally(); } catch { if (isCurrentSelection()) setLocationSyncStatus("Location filled in, but could not be saved on this browser."); }
+      return;
+    }
+    if (mode !== "database") {
+      if (isCurrentSelection()) setLocationSyncStatus(mode === "signed-out"
+        ? "Location filled in. Sign in to sync it with your account."
+        : "Location filled in, but account sync is unavailable right now.");
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/v1/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        if (isCurrentSelection()) setLocationSyncStatus(response.status === 401
+          ? "Location filled in. Sign in to sync it with your account."
+          : "Location filled in, but account sync failed. You can retry from Saved delivery details.");
+        return;
+      }
+      profileMode.current = data.mode || mode;
+      if (data.mode === "local-demo") saveLocally();
+      else if (isCurrentSelection()) setLocationSyncStatus("Location saved to your account for next time.");
+    } catch {
+      if (isCurrentSelection()) setLocationSyncStatus("Location filled in, but account sync failed. You can retry from Saved delivery details.");
+    }
+  }
+
+  function queueLocationSync(nextForm) {
+    const version = ++locationSyncVersion.current;
+    lastLocationSyncSignature.current = JSON.stringify(savedProfilePayload(nextForm));
+    locationSyncQueue.current = locationSyncQueue.current.then(() => syncLocationToProfile(nextForm, version));
+    return locationSyncQueue.current;
+  }
+
+  useEffect(() => {
+    if (!locationWasSelected.current || typeof form.latitude !== "number" || typeof form.longitude !== "number") return;
+    const signature = JSON.stringify(savedProfilePayload(form));
+    if (signature === lastLocationSyncSignature.current) return;
+    const timer = window.setTimeout(() => { void queueLocationSync(form); }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [form.phone, form.placeName, form.address, form.area, form.city, form.state, form.postalCode, form.latitude, form.longitude]);
+
   const selectLocation = (location) => {
-    const nextPostalCode = typeof location.postalCode === "string" ? sanitizePinCode(location.postalCode) : form.postalCode;
-    for (const field of ["address", "city", "state", "postalCode", "latitude", "longitude"]) {
+    const nextPostalCode = location.addressLookupFailed ? "" : typeof location.postalCode === "string" ? sanitizePinCode(location.postalCode) : form.postalCode;
+    const locationFields = ["placeName", "address", "area", "city", "state", "postalCode", "latitude", "longitude"];
+    for (const field of locationFields) {
       if (Object.hasOwn(location, field)) touchedFields.current.add(field);
     }
     if (nextPostalCode !== form.postalCode) {
@@ -146,15 +237,20 @@ export default function CheckoutClient() {
       setRazorpayAvailable(false);
       setLoadingSlots(isValidIndianPinCode(nextPostalCode));
     }
-    setForm((current) => ({
-      ...current,
-      address: typeof location.address === "string" ? location.address : current.address,
-      city: typeof location.city === "string" ? location.city : current.city,
-      state: typeof location.state === "string" ? location.state : current.state,
-      postalCode: typeof location.postalCode === "string" ? nextPostalCode : current.postalCode,
-      latitude: typeof location.latitude === "number" ? location.latitude : current.latitude,
-      longitude: typeof location.longitude === "number" ? location.longitude : current.longitude,
-    }));
+    const nextForm = { ...form };
+    if (location.addressLookupFailed) {
+      for (const field of ["placeName", "address", "area", "city", "state", "postalCode"]) nextForm[field] = "";
+    }
+    for (const field of ["placeName", "address", "area", "city", "state"]) {
+      if (typeof location[field] === "string") nextForm[field] = location[field];
+    }
+    if (typeof location.postalCode === "string") nextForm.postalCode = nextPostalCode;
+    if (typeof location.latitude === "number") nextForm.latitude = location.latitude;
+    if (typeof location.longitude === "number") nextForm.longitude = location.longitude;
+    setForm(nextForm);
+    locationWasSelected.current = true;
+    setLocationSyncStatus("");
+    if (typeof nextForm.latitude === "number" && typeof nextForm.longitude === "number") void queueLocationSync(nextForm);
   };
   const delivery = subtotal >= 50000 ? 0 : 4900;
 
@@ -224,11 +320,14 @@ export default function CheckoutClient() {
     <section className="form-panel">
       <h2>Where should we bring it?</h2>
       <DeliveryMapPicker onLocationSelect={selectLocation} selectedLocation={form} />
-      <p className="map-privacy-note">The visible map area is served through OpenStreetMap. Address searches and selected points are sent to its geocoder to fill address details. Device location is requested only if you click “Use my current location”.</p>
+      {locationSyncStatus && <p className="map-status" role="status" aria-live="polite">{locationSyncStatus}</p>}
+      <p className="map-privacy-note">OpenFreeMap provides the map. Address search and reverse geocoding use OpenStreetMap’s public Nominatim service and are rate-limited. Device location is requested only if you click “Use my current location”. You can always enter or correct the address and PIN below.</p>
       <div className="form-grid">
         <div className="field"><label htmlFor="name">Your name</label><input required id="name" name="name" autoComplete="name" value={form.name} onChange={update} /></div>
         <div className="field"><label htmlFor="phone">Phone number</label><input required id="phone" name="phone" autoComplete="tel" inputMode="tel" value={form.phone} onChange={update} /></div>
+        <div className="field full"><label htmlFor="placeName">Place or building name</label><input id="placeName" name="placeName" autoComplete="organization" maxLength={120} value={form.placeName} onChange={update} placeholder="Apartment, building, or landmark" /></div>
         <div className="field full"><label htmlFor="address">Address</label><textarea required id="address" name="address" autoComplete="street-address" value={form.address} onChange={update} /></div>
+        <div className="field full"><label htmlFor="area">Area or neighborhood</label><input id="area" name="area" autoComplete="address-level3" maxLength={120} value={form.area} onChange={update} placeholder="Area or neighborhood" /></div>
         <div className="field"><label htmlFor="city">City</label><input required id="city" name="city" autoComplete="address-level2" value={form.city} onChange={update} /></div>
         <div className="field"><label htmlFor="state">State</label><input id="state" name="state" autoComplete="address-level1" value={form.state} onChange={update} /></div>
         <div className="field"><label htmlFor="postalCode">PIN code</label><input required id="postalCode" name="postalCode" inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} autoComplete="postal-code" value={form.postalCode} onChange={update} aria-describedby="postal-code-hint" aria-invalid={Boolean(form.postalCode) && !isValidIndianPinCode(form.postalCode)} /><small id="postal-code-hint" className="field-hint">Enter any six-digit Indian PIN for the local demo. Live delivery is limited to configured service areas.</small></div>

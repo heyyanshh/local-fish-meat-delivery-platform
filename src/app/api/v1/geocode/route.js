@@ -12,6 +12,8 @@ async function fetchNominatim(url) {
   if (cached && cached.expiresAt > Date.now()) return cached.data;
 
   const pending = requestQueue.then(async () => {
+    const cachedAfterQueue = cache.get(key);
+    if (cachedAfterQueue && cachedAfterQueue.expiresAt > Date.now()) return cachedAfterQueue.data;
     const delay = Math.max(0, MIN_REQUEST_GAP_MS - (Date.now() - lastRequestAt));
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     lastRequestAt = Date.now();
@@ -48,13 +50,12 @@ export async function GET(request) {
   const hasCoordinates = params.has("lat") && params.has("lon");
 
   if (hasQuery === hasCoordinates) return NextResponse.json({ error: "provide_search_or_coordinates" }, { status: 400 });
-
-  const isSearch = hasQuery;
-  if (isSearch && (query.length < 3 || query.length > 120)) return NextResponse.json({ error: "invalid_search_query" }, { status: 400 });
+  if (hasQuery && (query.length < 3 || query.length > 120)) return NextResponse.json({ error: "invalid_search_query" }, { status: 400 });
   if (hasCoordinates && (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180)) {
     return NextResponse.json({ error: "invalid_coordinates" }, { status: 400 });
   }
 
+  const isSearch = hasQuery;
   const baseUrl = (process.env.NOMINATIM_BASE_URL || "https://nominatim.openstreetmap.org").replace(/\/+$/, "");
   const endpoint = new URL(`${baseUrl}/${isSearch ? "search" : "reverse"}`);
   endpoint.searchParams.set("format", "jsonv2");
@@ -76,4 +77,3 @@ export async function GET(request) {
     return NextResponse.json({ error: "geocoding_unavailable" }, { status: 503 });
   }
 }
-
