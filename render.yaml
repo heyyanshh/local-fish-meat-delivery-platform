@@ -31,6 +31,10 @@ services:
           envVarKey: RENDER_EXTERNAL_URL
       - key: CUT_CATCH_LOCAL_DEMO
         value: "false"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
 
 databases:
   - name: cut-and-catch-db

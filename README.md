@@ -44,6 +44,7 @@ The current catalog and delivery windows are sample data. Replace them with veri
 ### Payments
 
 - Cash on delivery is available for live database-backed checkout.
+- A separate demo-only UPI/QR simulator is available for local development. It records test payment intents and audit events in PostgreSQL but never opens a UPI app, sends a payment request, or moves money.
 - Razorpay order creation, verification, webhook, expiry, and refund routes are implemented behind server configuration.
 - Provider checkout and webhook processing require test credentials and a public HTTPS webhook endpoint; they have not been verified end to end.
 - Late Razorpay captures on cancelled orders need a manual refund path. Do not treat payment integration as production-ready until this case is resolved and tested.
@@ -55,6 +56,7 @@ The current catalog and delivery windows are sample data. Replace them with veri
 - Prisma ORM 7 with PostgreSQL
 - NextAuth credentials authentication and JWT sessions
 - Zod request validation and bcryptjs password hashing
+- `qrcode` for demo QR generation; the QR points to this app and never to a UPI payment URI
 - Razorpay Standard Checkout integration
 - React Three Fiber and Three.js for the homepage scene
 - Motion for interface animation and Lucide React icons
@@ -63,7 +65,7 @@ The current catalog and delivery windows are sample data. Replace them with veri
 
 ## Architecture
 
-The Next.js application serves both the web UI and HTTP API. Server components and client components share the same application; route handlers call server-side auth, catalog, order, payment, and database helpers. Prisma connects the application to PostgreSQL. Razorpay is an optional external payment provider.
+The Next.js application serves both the web UI and HTTP API. Server components and client components share the same application; route handlers call server-side auth, catalog, order, payment, and database helpers. Prisma connects the application to PostgreSQL. Razorpay is an optional external payment provider. The local demo simulator is separate and does not contact Razorpay or any UPI provider.
 
 ```mermaid
 flowchart LR
@@ -148,10 +150,15 @@ Copy .env.example to .env and keep .env out of Git. Never put production secrets
 | AUTH_TRUST_HOST | Enables host trust for local NextAuth setup; deploy only behind a correctly configured host/proxy |
 | NEXTAUTH_URL | Base URL used by authentication callbacks |
 | NEXT_PUBLIC_SITE_URL | Public site base URL |
+| RESEND_API_KEY | Server-only Resend API key used to deliver password reset emails in production |
+| EMAIL_FROM | Sender address configured and verified with Resend |
 | NOMINATIM_BASE_URL | Optional server-side OpenStreetMap Nominatim search/reverse-geocoding endpoint; defaults to the public service |
 | DEMO_ADMIN_EMAIL / DEMO_ADMIN_PASSWORD | Optional local seed credentials for an admin |
 | DEMO_PICKER_EMAIL / DEMO_PICKER_PASSWORD | Optional local seed credentials for a picker |
 | DEMO_RIDER_EMAIL / DEMO_RIDER_PASSWORD | Optional local seed credentials for a rider |
+| DEMO_PAYMENT_MODE | Set to `true` to enable simulated UPI/QR in non-production local development; defaults to disabled |
+| DEMO_PAYMENT_BASE_URL | Optional local or private LAN base URL for QR links; do not point this at a public production site |
+| DEMO_PAYMENT_WEBHOOK_SECRET | Optional server-only HMAC key for simulated webhook events; falls back to `AUTH_SECRET` |
 | RAZORPAY_KEY_ID | Razorpay key ID, read on the server and used to initialize checkout |
 | RAZORPAY_KEY_SECRET | Server-only Razorpay API secret |
 | RAZORPAY_WEBHOOK_SECRET | Server-only secret for webhook signature validation |
@@ -159,13 +166,25 @@ Copy .env.example to .env and keep .env out of Git. Never put production secrets
 
 Use test-mode Razorpay credentials during staging. Never expose the key secret, webhook secret, or cleanup secret to client code.
 
+### Simulated UPI and QR checkout
+
+The payment simulator is for teaching and local demos only. Start PostgreSQL, apply migrations, seed the catalog, and sign in with a customer account. Then enable it in a local `.env` with `DEMO_PAYMENT_MODE=true` and a valid `AUTH_SECRET`; it is disabled when `NODE_ENV=production`. Local sample windows for any six-digit PIN create demo-only database slots that are excluded from live delivery searches. Requests are accepted on loopback hosts by default. To scan from a second device on the same private network, set `DEMO_PAYMENT_BASE_URL` to the development machine's private LAN URL (for example, `http://192.168.x.x:3000`) and start Next.js bound to the LAN interface. Keep that URL private; this is not an internet-facing payment service.
+
+At checkout, choose **Try demo UPI / QR** and click **Continue to demo pay**. The next page lets the customer choose cash on delivery or online demo payment. Online offers text-only PhonePe, Google Pay, and Paytm demo choices plus a QR option. The mock app screen provides explicit success, failure, and cancel actions. A QR encodes only an app URL for the demo payment page; it does not contain a `upi://` link and cannot start a real payment. A second device can open that page on the same private network and simulate a scan. Do not enter or collect a UPI ID, PIN, OTP, or card number. Payment intents expire, can be retried, and produce a server-side audit timeline. Only the server simulator can mark a demo intent successful and the corresponding order paid. Live orders with COD or Razorpay keep their separate flows.
+
+Admins and managers can review stored demo attempts at `/admin/payments`. The public demo payment page is `/demo-pay/{id}` and requires its unguessable token. Demo payment routes reject production mode and hosts outside loopback or the configured private base URL. Never use demo flags or demo payment records to claim real payment acceptance.
+
+### Password recovery
+
+The sign-in page includes a **Forgot password?** link. Reset links are single-use and expire after 30 minutes; the database stores only a hash of each token. Local development with `CUT_CATCH_LOCAL_DEMO=true` displays a local reset link on the page, so it does not need an email account. Production sends reset email through Resend. Create a Resend API key, verify the sender domain/address, then set `RESEND_API_KEY` and `EMAIL_FROM` in the deployment environment. Render's Blueprint declares both values for manual setup. See the [Resend send-email API](https://resend.com/docs/api-reference/emails/send-email) and [domain verification guide](https://resend.com/docs/dashboard/domains/introduction).
+
 ## Map and address selection
 
 Checkout and saved profile addresses use MapLibre GL JS with OpenFreeMap's public vector map style. It currently requires no API key, account, or billing setup. The public map service is provided as-is without an SLA. MapLibre displays the OpenStreetMap-based attribution. Address search and reverse geocoding use a server-side proxy to public Nominatim by default; requests are cached and spaced at least 1.1 seconds apart per server process. Searches happen only after the user submits the search form. Nominatim's public service is donated infrastructure with a hard maximum of one request per second across the whole app, and is intended for moderate user-triggered use; keep this app to one server instance when using the public endpoint. For higher traffic or multiple instances, configure `NOMINATIM_BASE_URL` to a provider or instance that supports your usage. Choosing a location in checkout fills place/building name, street, area, city, state, PIN, and coordinates, then saves those details to the signed-in customer's profile. In local demo mode, the details stay in the current browser. If geocoding is unavailable, users can still click or move the map marker and enter the address and PIN manually. See the [OpenFreeMap quick start](https://openfreemap.org/quick_start/) and the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 
-When `NODE_ENV=development`, checkout offers sample windows for any PIN matching the six-digit Indian format and saves a demo order only in the current browser. It does not arrange delivery or take payment. Production with a configured database only offers real windows seeded for active delivery areas and available capacity; a correctly formatted PIN can still be outside configured coverage.
+When local development has no database, checkout offers sample windows for every six-digit Indian PIN and keeps demo COD orders in the current browser. They do not reserve stock or arrange delivery. If `DEMO_PAYMENT_MODE=true` and a database is configured, the same local sample windows can create clearly marked demo-only delivery slots and database-backed demo orders so the payment simulator can be tried for any valid PIN; these slots are excluded from live delivery-window results. Production only offers real windows seeded for active delivery areas and available capacity; a correctly formatted PIN can still be outside configured coverage.
 
-For a production build served locally, set `CUT_CATCH_LOCAL_DEMO=true` in `.env` to use those sample windows for every valid six-digit PIN on `localhost`, `127.0.0.1`, or `::1`. The switch is restricted to loopback hosts; requests to other hosts continue to use database-backed service areas and real delivery slots. Demo orders remain in the current browser and do not arrange delivery or take payment.
+For a production build served locally, set `CUT_CATCH_LOCAL_DEMO=true` in `.env` to use sample windows for every valid six-digit PIN on `localhost`, `127.0.0.1`, or `::1`. The switch is restricted to loopback hosts; requests to other hosts continue to use database-backed service areas and real delivery slots. The payment simulator itself remains disabled in production.
 
 ## API overview
 
@@ -180,12 +199,21 @@ All application APIs are Next.js route handlers. Request validation and authenti
 | GET | /api/v1/delivery-slots?postalCode=110001 | List available delivery windows for a PIN |
 | POST | /api/v1/checkout | Validate and create a live order; reserves stock and slot capacity |
 | GET | /api/v1/orders/{id} | Retrieve an order visible to the signed-in customer or authorized staff |
+| POST | /api/v1/orders/{id}/demo-cod | Convert a local pending demo order to cash on delivery before an online attempt starts |
 | POST | /api/v1/orders/{id}/return | Request review for an eligible delivered online order |
 | POST | /api/v1/admin/orders/{id}/transition | Apply an allowed staff order-status transition |
 | POST | /api/v1/admin/orders/{id}/assignment | Assign a rider to an eligible order |
 | POST | /api/v1/admin/orders/{id}/refund | Initiate an eligible full Razorpay refund |
 | POST | /api/v1/payments/razorpay/verify | Verify a Razorpay payment callback |
 | POST | /api/v1/payments/razorpay/webhook | Receive signed Razorpay events |
+| POST | /api/v1/payments/demo/intents | Create an idempotent local demo payment attempt for an order |
+| GET | /api/v1/payments/demo/intents/{id} | Read a customer-owned intent or token-authorized QR attempt |
+| GET | /api/v1/payments/demo/intents/{id}/qr | Generate the demo payment URL and QR image |
+| POST | /api/v1/payments/demo/intents/{id}/simulate | Simulate success, failure, or cancellation; never initiates a real payment |
+| POST | /api/v1/payments/demo/webhook | Process an internally signed, deduplicated simulator event |
+| GET | /api/v1/admin/payments | List database-backed payment attempts for authorized staff |
+| GET | /api/v1/admin/payments/{id} | Read a payment attempt and its audit timeline |
+| POST | /api/v1/admin/payments/{id}/simulate | Admin-only simulation action for a demo payment |
 | POST | /api/v1/payments/expire | Release expired payment reservations; requires the cleanup bearer secret |
 | GET, POST | /api/auth/[...nextauth] | NextAuth authentication handlers |
 
@@ -221,7 +249,7 @@ Do not use product imagery as a substitute for application screenshots.
 
 The root `render.yaml` is a Render Blueprint for this full-stack Next.js app. It provisions a Node web service and PostgreSQL database in Singapore, generates `AUTH_SECRET`, applies Prisma migrations, seeds the sample catalog and delivery windows, and starts the app. `NEXTAUTH_URL` and `NEXT_PUBLIC_SITE_URL` are linked to Render's assigned HTTPS URL. Local demo mode stays off on the hosted site.
 
-To deploy, push the repository to GitHub, open Render's Dashboard, choose **New > Blueprint**, connect this repository, and deploy the Blueprint. Render then automatically deploys later commits to the linked branch.
+To deploy, push the repository to GitHub, open Render's Dashboard, choose **New > Blueprint**, connect this repository, and deploy the Blueprint. Set `RESEND_API_KEY` and `EMAIL_FROM` in the service environment to enable password recovery email. Render then automatically deploys later commits to the linked branch.
 
 This uses Render's free instances for a college/demo project. The web service sleeps after 15 minutes without traffic and can take about a minute to wake. The free PostgreSQL database is limited to 1 GB and expires after 30 days; after its grace period Render deletes its data. Do not use this free database for durable customer/order data. The sample seed currently enables checkout delivery windows only for PIN `110001`; configure actual zones before presenting live delivery coverage. Razorpay is not configured, so checkout uses cash on delivery.
 

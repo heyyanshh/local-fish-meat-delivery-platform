@@ -38,6 +38,26 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum DemoPaymentStatus {
+  CREATED
+  PENDING
+  SUCCESS
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum DemoPaymentMethod {
+  UPI_APP
+  QR
+}
+
+enum DemoPaymentApp {
+  MOCK_UPI_APP_A
+  MOCK_UPI_APP_B
+  MOCK_UPI_APP_C
+}
+
 model User {
   id                  String               @id @default(cuid())
   name                String?
@@ -47,6 +67,7 @@ model User {
   emailVerified       DateTime?
   image               String?
   passwordHash        String?
+  authVersion         Int                  @default(0)
   role                Role                 @default(CUSTOMER)
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
@@ -54,6 +75,19 @@ model User {
   deliveryAssignments DeliveryAssignment[] @relation("RiderAssignments")
   accounts            Account[]
   sessions            Session[]
+  passwordResetTokens PasswordResetToken[]
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }
 
 model Account {
@@ -138,6 +172,7 @@ model DeliverySlot {
   reservedCount Int      @default(0)
   areaCode      String
   active        Boolean  @default(true)
+  demoOnly      Boolean  @default(false)
   orders        Order[]
 
   @@index([areaCode, startsAt, active])
@@ -168,6 +203,7 @@ model Order {
   history                  OrderStatusHistory[]
   assignment               DeliveryAssignment?
   paymentEvents            PaymentEvent[]
+  paymentIntents           PaymentIntent[]
   createdAt                DateTime             @default(now())
   updatedAt                DateTime             @updatedAt
 
@@ -186,6 +222,71 @@ model PaymentEvent {
 
   @@unique([provider, eventId])
   @@index([orderId, createdAt])
+}
+
+model PaymentIntent {
+  id             String            @id @default(cuid())
+  orderId        String
+  amountPaise    Int
+  currency       String            @default("INR")
+  status         DemoPaymentStatus @default(CREATED)
+  method         DemoPaymentMethod
+  app            DemoPaymentApp?
+  qrTokenHash    String?           @unique
+  expiresAt      DateTime
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  order          Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  auditEvents    PaymentAuditEvent[]
+  webhookEvents  PaymentWebhookEvent[]
+  idempotency    IdempotencyKey?
+
+  @@index([orderId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model PaymentAuditEvent {
+  id              String            @id @default(cuid())
+  paymentIntentId String
+  eventType       String
+  fromStatus      DemoPaymentStatus?
+  toStatus        DemoPaymentStatus?
+  actorType       String
+  actorId         String?
+  note            String            @default("")
+  metadataJson    Json?
+  createdAt       DateTime           @default(now())
+  paymentIntent   PaymentIntent      @relation(fields: [paymentIntentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentIntentId, createdAt])
+  @@index([eventType, createdAt])
+}
+
+model PaymentWebhookEvent {
+  id              String       @id @default(cuid())
+  eventId         String       @unique
+  paymentIntentId String
+  eventType       String
+  payloadHash     String
+  signatureVerified Boolean
+  processedAt     DateTime?
+  createdAt       DateTime     @default(now())
+  paymentIntent   PaymentIntent @relation(fields: [paymentIntentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentIntentId, createdAt])
+}
+
+model IdempotencyKey {
+  id              String        @id @default(cuid())
+  scope           String
+  key             String
+  requestHash     String
+  paymentIntentId String        @unique
+  createdAt       DateTime      @default(now())
+  paymentIntent   PaymentIntent @relation(fields: [paymentIntentId], references: [id], onDelete: Cascade)
+
+  @@unique([scope, key])
+  @@index([createdAt])
 }
 
 model RateLimitBucket {
