@@ -29,6 +29,10 @@ services:
           name: cut-and-catch
           type: web
           envVarKey: RENDER_EXTERNAL_URL
+      - key: DEMO_PAYMENT_MODE
+        value: "true"
+      - key: DEMO_PAYMENT_ALLOW_PRODUCTION
+        value: "true"
       - key: CUT_CATCH_LOCAL_DEMO
         value: "false"
       - key: RESEND_API_KEY

@@ -17,7 +17,7 @@ async function readJson(response) {
 const messages = {
   authentication_required: "Sign in to choose how you want to pay for this order.",
   order_not_found: "We couldn’t find this order. Return to checkout and try again.",
-  database_not_configured: "The local database is unavailable. Please start it and try again.",
+  database_not_configured: "The order database is unavailable. Please try again later.",
   order_payment_window_expired: "This order’s payment window expired. Return to checkout to place it again.",
   payment_attempt_already_started: "An online payment attempt has already started. Finish or retry that attempt first.",
   payment_choice_closed: "This order can no longer change its payment choice. Check the order status.",
@@ -73,7 +73,7 @@ export default function PaymentMethodClient({ orderId }) {
     <h1 className="page-title">Choose how<br /><em>you’d like to pay.</em></h1>
     <p className="page-lede">Order total <strong>{formatPrice(order.totalPaise)}</strong>. Choose cash on delivery or continue with a simulated online payment.</p>
     <section className="payment-method-card">
-      <div className="payment-method-demo-banner"><strong>LOCAL DEMO</strong><span>Online payment is simulated. No payment is sent and no money is moved.</span></div>
+      <div className="payment-method-demo-banner"><strong>DEMO ONLY</strong><span>Online payment is simulated. No payment is sent and no money is moved.</span></div>
       {!onlineStarted && <>
         <div className="payment-method-options" role="radiogroup" aria-label="Choose a payment method">
           <label className={`payment-method-option ${choice === "COD" ? "selected" : ""}`}>

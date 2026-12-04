@@ -34,9 +34,26 @@ function privateAddress(hostname) {
 }
 
 export function isDemoPaymentEnabled({ host, nodeEnv = process.env.NODE_ENV, env = process.env } = {}) {
-  if (nodeEnv === "production" || env.DEMO_PAYMENT_MODE !== "true") return false;
+  if (env.DEMO_PAYMENT_MODE !== "true") return false;
   const requestHost = parsedHost(host);
   if (!requestHost) return false;
+
+  if (nodeEnv === "production") {
+    if (env.DEMO_PAYMENT_ALLOW_PRODUCTION !== "true") return false;
+    const configuredHosts = [env.NEXTAUTH_URL, env.NEXT_PUBLIC_SITE_URL, env.RENDER_EXTERNAL_URL]
+      .map((value) => {
+        if (!value) return null;
+        try {
+          const url = new URL(value);
+          return url.protocol === "https:" ? url.hostname.toLowerCase() : null;
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    return configuredHosts.includes(requestHost);
+  }
+
   if (requestHost === "localhost" || requestHost.endsWith(".localhost") || requestHost === "::1" || requestHost.startsWith("127.")) return true;
 
   const configured = env.DEMO_PAYMENT_BASE_URL;
@@ -150,7 +167,7 @@ export async function createDemoPaymentIntent({ db, customerId, orderId, method,
         } });
       }
       const activeIntents = order.paymentIntents.filter((intent) => intent.expiresAt > now);
-      if (activeIntents.length) throw new Error("payment_attempt_already_active");
+      if (activeIntents.length) return { paymentIntent: activeIntents[0], order, resumed: true };
       const expiresAt = new Date(Math.min(now.getTime() + 5 * 60_000, order.expiresAt.getTime()));
       const created = await tx.paymentIntent.create({ data: {
         orderId, amountPaise: order.totalPaise, currency: "INR", status: "CREATED", method, app: app || null, expiresAt,
@@ -167,7 +184,7 @@ export async function createDemoPaymentIntent({ db, customerId, orderId, method,
       await tx.idempotencyKey.create({ data: { scope, key: idempotencyKey, requestHash, paymentIntentId: pending.id } });
       return { paymentIntent: pending, order };
     }, { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 });
-    return { paymentIntent: publicIntent(result.paymentIntent), order: publicOrder(result.order), duplicate: false };
+    return { paymentIntent: publicIntent(result.paymentIntent), order: publicOrder(result.order), duplicate: false, resumed: Boolean(result.resumed) };
   } catch (error) {
     if (error?.code === "P2002" || error?.code === "P2034") {
       const raced = await db.idempotencyKey.findUnique({ where: { scope_key: { scope, key: idempotencyKey } }, include: { paymentIntent: { include: { order: true } } } }).catch(() => null);

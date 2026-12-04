@@ -31,7 +31,7 @@ export async function POST(request) {
   if (!parsed.success) return NextResponse.json({ error: "invalid_demo_payment_request", issues: parsed.error.flatten().fieldErrors }, { status: 400 });
   try {
     const result = await createDemoPaymentIntent({ db, customerId: session.user.id, ...parsed.data });
-    return NextResponse.json(result, { status: result.duplicate ? 200 : 201 });
+    return NextResponse.json(result, { status: result.duplicate || result.resumed ? 200 : 201 });
   } catch (error) {
     return errorResponse(error);
   }

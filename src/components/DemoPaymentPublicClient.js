@@ -6,7 +6,7 @@ import { formatPrice } from "@/lib/products";
 
 const terminalStatuses = new Set(["SUCCESS", "FAILED", "CANCELLED", "EXPIRED"]);
 const apiErrors = {
-  demo_payment_disabled: "Demo payments are not enabled on this local app.",
+  demo_payment_disabled: "Demo payments are not enabled on this site.",
   database_not_configured: "The demo database is not configured.",
   authentication_required: "The checkout session is no longer available. Reopen the QR from checkout.",
   order_payment_window_expired: "This demo payment window has expired.",
@@ -14,7 +14,7 @@ const apiErrors = {
   payment_intent_not_pending: "This demo payment attempt has already ended.",
   payment_intent_not_payable: "This demo payment attempt cannot continue.",
   rate_limited: "Please wait a moment, then try again.",
-  demo_payment_secret_missing: "Demo payments are not fully configured on this local app yet.",
+  demo_payment_secret_missing: "Demo payments are not configured on this site yet.",
   demo_payment_unavailable: "The demo payment service is temporarily unavailable.",
   invalid_demo_payment_action: "That demo action could not be completed. Please try again.",
 };
